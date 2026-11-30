@@ -2,6 +2,15 @@
 
 Seluruh perubahan penting, penambahan fitur baru, perbaikan bug, dan penyempurnaan antarmuka pada aplikasi **Uma Musume Pretty Derby Companion** didokumentasikan dalam file ini. Format penomoran versi mengikuti prinsip [Semantic Versioning](https://semver.org/).
 
+## [Versi 3.5.2] - 30 November 2026
+
+### Pembaruan jadwal Event kompetisi
+
+- Memperbarui jadwal Champions Meeting dan League of Heroes berdasarkan pengumuman PakaLive terbaru hingga Mei 2027.
+- Menambahkan Champions Meeting CLASSIC akhir April 2027 dan League of Heroes akhir Mei 2027 ke Perencana Event.
+- Memperbarui Champions Meeting LONG Desember 2026 dengan tanggal mulai 21 Desember serta League of Heroes Februari 2027 dengan lintasan Funabashi Dirt 2.400 m.
+- Instalasi dengan data jadwal lama kini tetap dapat menampilkan event resmi terbaru, sementara tanggal dan kondisi balapan yang belum diumumkan tetap dibiarkan kosong.
+
 ## [Versi 3.5.1] - 25 November 2026
 
 ### Perawatan dan konsistensi aplikasi
