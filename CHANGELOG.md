@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting, penambahan fitur baru, perbaikan bug, dan penyempurnaan antarmuka pada aplikasi **Uma Musume Pretty Derby Companion** didokumentasikan dalam file ini. Format penomoran versi mengikuti prinsip [Semantic Versioning](https://semver.org/).
 
+## [Versi 3.5.3] - 2 Desember 2026
+
+### Ketahanan sinkronisasi dan riwayat Data Health
+
+- Memberi sinkronisasi manual GameTora waktu eksekusi yang lebih memadai sehingga proses yang membutuhkan lebih dari batas default PHP 30 detik tidak lagi terputus secara prematur.
+- Riwayat Data Health kini membedakan sinkronisasi yang masih benar-benar berjalan dari proses lama yang terputus sebelum selesai, sehingga indikator **Sedang Berjalan** tidak lagi berputar tanpa batas.
+- Sinkronisasi yang terputus ditampilkan sebagai **Terputus** tanpa mengubah catatan historisnya, sementara status kesehatan sumber tetap mengacu pada hasil sinkronisasi selesai terakhir yang tersedia.
+
 ## [Versi 3.5.2] - 30 November 2026
 
 ### Pembaruan jadwal Event kompetisi
