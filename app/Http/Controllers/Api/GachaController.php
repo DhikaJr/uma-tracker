@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\DB;
 
 class GachaController extends Controller
 {
+    private const CATALOG_SYNC_EXECUTION_LIMIT_SECONDS = 300;
+
     /**
      * List 2026 JP gacha banners with filters and pull counts.
      */
@@ -861,6 +863,10 @@ class GachaController extends Controller
      */
     public function syncCatalog(Request $request, GameToraSyncService $service): JsonResponse
     {
+        if (function_exists('set_time_limit')) {
+            set_time_limit(self::CATALOG_SYNC_EXECUTION_LIMIT_SECONDS);
+        }
+
         $force = $request->boolean('force');
         $result = $service->sync($force, allowEvolutionRemovals: $request->boolean('allow_evolution_removals'), trigger: SyncRun::TRIGGER_MANUAL);
 

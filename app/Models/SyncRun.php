@@ -34,6 +34,8 @@ class SyncRun extends Model
 
     public const STATUS_FAILED = 'failed';
 
+    public const STALE_AFTER_SECONDS = 360;
+
     protected $fillable = [
         'parent_id', 'source', 'trigger', 'status', 'started_at', 'finished_at',
         'created_count', 'updated_count', 'unresolved_count', 'warning_count', 'error_summary', 'metadata',
@@ -60,6 +62,12 @@ class SyncRun extends Model
     public function children(): HasMany
     {
         return $this->hasMany(self::class, 'parent_id');
+    }
+
+    public function isStale(): bool
+    {
+        return $this->finished_at === null
+            && $this->started_at->lt(now()->subSeconds(self::STALE_AFTER_SECONDS));
     }
 
     public function scopeForSource(Builder $query, string $source): Builder

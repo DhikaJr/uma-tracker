@@ -15,6 +15,7 @@ const sourceStatuses = {
     unknown: unknownStatus,
 };
 const runningStatus = { label: 'Sedang Berjalan', tone: 'running' };
+const interruptedStatus = { label: 'Terputus', tone: 'failed' };
 
 export const HEALTH_SOURCES = {
     gametora: 'GameTora',
@@ -117,7 +118,8 @@ export function getSourceStatusMeta(status) {
     return Object.hasOwn(sourceStatuses, status) ? sourceStatuses[status] : unknownStatus;
 }
 
-export function getRunStatusMeta(status, isFinished) {
+export function getRunStatusMeta(status, isFinished, isStale) {
+    if (isStale === true) return interruptedStatus;
     return isFinished === false ? runningStatus : getSourceStatusMeta(status);
 }
 

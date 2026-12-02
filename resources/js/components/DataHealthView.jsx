@@ -178,6 +178,7 @@ const runCountLabels = {
 
 function SyncRunDetails({ run, child = false }) {
     const Heading = child ? 'h4' : 'h3';
+    const isStale = run.is_stale === true;
     const finishedAt = run.is_finished === false ? null : run.finished_at;
     const metadata = getRunMetadataItems(run.metadata);
     const counts = Object.entries(runCountLabels).filter(([key]) => Number.isInteger(run[key]) && run[key] > 0);
@@ -187,12 +188,14 @@ function SyncRunDetails({ run, child = false }) {
                 <Activity aria-hidden="true" className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <Heading className={`min-w-0 wrap-anywhere ${child ? 'text-sm' : 'text-base'} ${title}`}>{getSourceLabel(run.source)}</Heading>
                 {run.id != null && <span className={`font-mono text-xs ${muted}`}>#{run.id}</span>}
-                <StatusBadge status={getRunStatusMeta(run.status, run.is_finished)} />
+                <StatusBadge status={getRunStatusMeta(run.status, run.is_finished, isStale)} />
             </div>
             <div className={`mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs ${muted}`}>
                 <span className="inline-flex items-center gap-1.5"><Clock aria-hidden="true" className="size-3.5 shrink-0" /> Mulai {formatDateTime(run.started_at)}</span>
                 {finishedAt && <span>Selesai {formatDateTime(finishedAt)}</span>}
-                <span>Durasi {formatDuration(run.started_at, finishedAt)}</span>
+                {isStale
+                    ? <span>Proses tidak menyelesaikan pencatatan hasil.</span>
+                    : <span>Durasi {formatDuration(run.started_at, finishedAt)}</span>}
                 {!child && <span>{getTriggerLabel(run.trigger)}</span>}
             </div>
             {(metadata.length > 0 || counts.length > 0) && (

@@ -10,6 +10,7 @@ use App\Models\SyncRun;
 use App\Services\DataHealthService;
 use App\Services\GameToraSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -147,6 +148,8 @@ class DataHealthApiTest extends TestCase
 
     public function test_history_serializes_only_public_fields_and_masks_unfinished_status(): void
     {
+        $this->travelTo(Carbon::parse('2026-11-23 12:00:30'));
+
         $root = SyncRun::factory()->create([
             'trigger' => SyncRun::TRIGGER_MANUAL, 'finished_at' => null, 'started_at' => '2026-11-23 12:00:00',
             'metadata' => [
@@ -169,12 +172,13 @@ class DataHealthApiTest extends TestCase
             'success' => true,
             'runs' => [[
                 'id' => $root->id, 'parent_id' => null, 'source' => 'gametora', 'trigger' => 'manual',
-                'status' => null, 'is_finished' => false, 'started_at' => '2026-11-23T12:00:00+00:00', 'finished_at' => null,
+                'status' => null, 'is_finished' => false, 'is_stale' => false,
+                'started_at' => '2026-11-23T12:00:00+00:00', 'finished_at' => null,
                 'created_count' => null, 'updated_count' => null, 'unresolved_count' => 0, 'warning_count' => 0,
                 'error_summary' => null, 'metadata' => ['mode' => 'full', 'force' => false],
                 'children' => [[
                     'id' => $child->id, 'parent_id' => $root->id, 'source' => 'umapyoi', 'trigger' => 'embedded',
-                    'status' => 'degraded', 'is_finished' => true,
+                    'status' => 'degraded', 'is_finished' => true, 'is_stale' => false,
                     'started_at' => '2026-11-23T12:00:01+00:00', 'finished_at' => '2026-11-23T12:00:02+00:00',
                     'created_count' => null, 'updated_count' => null, 'unresolved_count' => 0, 'warning_count' => 1,
                     'error_summary' => 'Permintaan sumber gagal (HTTP 503).',
@@ -183,6 +187,52 @@ class DataHealthApiTest extends TestCase
             ]],
             'meta' => ['limit' => 5, 'returned' => 1],
         ]);
+    }
+
+    public function test_stale_runs_remain_unfinished_and_do_not_override_completed_source_health(): void
+    {
+        $now = $this->freezeSecond();
+        AppSetting::setValue(GameToraSyncService::MANIFEST_CHECKPOINT_KEY, 'verified-manifest');
+        $unfinished = ['status' => SyncRun::STATUS_SUCCESS, 'finished_at' => null];
+        $recent = SyncRun::factory()->create($unfinished + ['started_at' => $now->copy()->subSeconds(30)]);
+        $atThreshold = SyncRun::factory()->create($unfinished + [
+            'started_at' => $now->copy()->subSeconds(SyncRun::STALE_AFTER_SECONDS),
+        ]);
+        $stale = SyncRun::factory()->create($unfinished + [
+            'started_at' => $now->copy()->subSeconds(SyncRun::STALE_AFTER_SECONDS + 1),
+        ]);
+        $staleChild = SyncRun::factory()->for($stale, 'parent')->create($unfinished + [
+            'source' => SyncRun::SOURCE_UMAPYOI, 'started_at' => $stale->started_at,
+        ]);
+        $completed = SyncRun::factory()->create([
+            'started_at' => $now->copy()->subHour(), 'finished_at' => $now->copy()->subMinutes(59),
+        ]);
+
+        $this->getJson('/api/data-health/sync-runs')->assertOk()
+            ->assertJsonPath('runs.0.id', $recent->id)
+            ->assertJsonPath('runs.0.is_finished', false)
+            ->assertJsonPath('runs.0.is_stale', false)
+            ->assertJsonPath('runs.1.id', $atThreshold->id)
+            ->assertJsonPath('runs.1.is_stale', false)
+            ->assertJsonPath('runs.2.id', $stale->id)
+            ->assertJsonPath('runs.2.is_finished', false)
+            ->assertJsonPath('runs.2.is_stale', true)
+            ->assertJsonPath('runs.2.status', null)
+            ->assertJsonPath('runs.2.finished_at', null)
+            ->assertJsonPath('runs.2.children.0.id', $staleChild->id)
+            ->assertJsonPath('runs.2.children.0.is_stale', true)
+            ->assertJsonPath('runs.3.id', $completed->id)
+            ->assertJsonPath('runs.3.is_finished', true)
+            ->assertJsonPath('runs.3.is_stale', false);
+
+        $this->getJson('/api/data-health')->assertOk()
+            ->assertJsonPath('health.overall_status', 'healthy')
+            ->assertJsonPath('health.sources.gametora.last_run_id', $completed->id)
+            ->assertJsonPath('health.sources.gametora.status', 'success')
+            ->assertJsonPath('health.sources.umapyoi.status', 'unknown');
+
+        $this->assertDatabaseHas('sync_runs', ['id' => $stale->id] + $unfinished);
+        $this->assertDatabaseHas('sync_runs', ['id' => $staleChild->id] + $unfinished);
     }
 
     public function test_endpoints_report_unresolved_banner_with_select_only_and_no_http(): void

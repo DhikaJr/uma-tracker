@@ -47,6 +47,7 @@ final class SyncRunResource extends JsonResource
             'trigger' => $run->trigger,
             'status' => $isFinished ? $run->status : null,
             'is_finished' => $isFinished,
+            'is_stale' => $run->isStale(),
             'started_at' => $run->started_at->toIso8601String(),
             'finished_at' => $run->finished_at?->toIso8601String(),
             'created_count' => $run->created_count,

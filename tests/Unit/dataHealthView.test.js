@@ -31,7 +31,8 @@ test('overall, source and unfinished run statuses have distinct localized labels
         ['Sehat', 'Perlu Perhatian', 'Bermasalah', 'Belum Diketahui', 'Belum Diketahui']);
     assert.deepEqual(['success', 'degraded', 'failed', 'unknown'].map(status => getSourceStatusMeta(status).label),
         ['Sehat', 'Terganggu Sebagian', 'Gagal', 'Belum Diketahui']);
-    assert.equal(getRunStatusMeta(null, false).label, 'Sedang Berjalan');
+    assert.equal(getRunStatusMeta(null, false, false).label, 'Sedang Berjalan');
+    assert.deepEqual(getRunStatusMeta(null, false, true), { label: 'Terputus', tone: 'failed' });
     assert.equal(getSourceLabel('otherSource'), 'OtherSource');
     assert.equal(getTriggerLabel('embedded'), 'Bagian dari sinkronisasi induk');
     assert.equal(getTriggerLabel('other'), 'Tidak diketahui');
@@ -122,17 +123,31 @@ test('timeline keeps each child nested once and formats run metadata as labeled 
     for (const label of ['Mode: Full', 'Karakter diproses: 271', 'Lineup ditemukan: 5', 'Lineup tervalidasi: 11', 'Validasi sumber JP: 6', 'Ringkasan error', 'Durasi 3 dtk', 'Peringatan: 1']) {
         assert.ok(html.includes(label), label);
     }
-    assert.doesNotMatch(html, /grandchild|unknown_secret|characters_processed|mode&quot;|Belum terselesaikan:|Diperbarui:/);
+    assert.doesNotMatch(html, /grandchild|unknown_secret|characters_processed|mode&quot;|Belum terselesaikan:|Diperbarui:|Terputus|animate-spin/);
 });
 
-test('unfinished runs have a running label and no fabricated duration', async () => {
+test('recent unfinished runs show a running label and spinner', async () => {
     const { SyncRunTimeline } = await vite.ssrLoadModule(viewModule);
     const html = render(SyncRunTimeline, {
-        runs: [{ id: 1, source: 'gametora', status: null, is_finished: false, started_at: startedAt, finished_at: null }],
+        runs: [{ id: 1, source: 'gametora', status: null, is_finished: false, is_stale: false, started_at: startedAt, finished_at: null }],
     });
     assert.match(html, /Sedang Berjalan/);
+    assert.match(html, /motion-safe:animate-spin/);
     assert.match(html, /Durasi —/);
     assert.doesNotMatch(html, />Gagal</);
+});
+
+test('stale unfinished parents and children show interruption without a spinner, finish time or duration', async () => {
+    const { SyncRunTimeline } = await vite.ssrLoadModule(viewModule);
+    const stale = { status: null, is_finished: false, is_stale: true, started_at: startedAt, finished_at: null };
+    const html = render(SyncRunTimeline, {
+        runs: [{ ...stale, id: 1, source: 'gametora', children: [{ ...stale, id: 2, source: 'umapyoi' }] }],
+    });
+
+    assert.match(html, /GameTora[\s\S]*Terputus[\s\S]*Umapyoi[\s\S]*Terputus/);
+    assert.match(html, /Mulai/);
+    assert.match(html, /Proses tidak menyelesaikan pencatatan hasil\./);
+    assert.doesNotMatch(html, /Sedang Berjalan|animate-spin|Durasi|Selesai|>Gagal</);
 });
 
 test('empty history explains that new telemetry requires a sync after Data Health is active', async () => {
