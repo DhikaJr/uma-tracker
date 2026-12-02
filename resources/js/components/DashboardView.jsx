@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { 
     Sparkles, 
+    Calculator,
     Trophy, 
     Users, 
     TrendingUp, 
@@ -41,14 +42,32 @@ import CirclePaceWidget from './CirclePaceWidget';
 import { formatIndonesianDate } from '../utils/dateHelper';
 import NoDebuffSkillsModal from './NoDebuffSkillsModal';
 import { 
-    getEventScheduleRange, 
     getEventStatus, 
     SURFACE_MAP, 
     DISTANCE_CATEGORY_MAP 
 } from '../utils/competitionEventHelper';
+import { calculateCurrentGachaCapacity, getJapanDateKey, selectFeaturedEvent } from '../utils/dashboardKpi';
 
 const CharacterDetailModal = lazy(() => import('./CharacterDetailModal'));
 const SupportCardDetailModal = lazy(() => import('./SupportCardDetailModal'));
+const kpiCardClass = 'min-w-0 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5';
+const kpiLabelClass = 'text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300';
+const kpiLinkClass = 'mt-auto flex w-fit items-center gap-1 rounded pt-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2';
+const formatCount = new Intl.NumberFormat('id-ID');
+const ssrPools = [
+    { rate: 3.0, label: 'Standar 3.0%' },
+    { rate: 4.5, label: 'Premium 4.5%', title: 'Tarikan banner Premium Pretty Derby (Anniv, Movie & Special Debut) rate 4.5%' },
+    { rate: 1.0, label: 'Semua', title: 'Gabungan semua tarikan dari semua banner' },
+];
+
+function formatTicketBalance(capacity) {
+    if (capacity.targetBannerType === 'all') {
+        return `${formatCount.format(capacity.characterTickets)} tiket karakter + ${formatCount.format(capacity.supportTickets)} tiket support`;
+    }
+
+    const ticketType = capacity.targetBannerType === 'support' ? 'support' : 'karakter';
+    return `${formatCount.format(capacity.usableTickets)} tiket ${ticketType}`;
+}
 
 export default function DashboardView({ 
     summaryData, 
@@ -68,12 +87,39 @@ export default function DashboardView({
     const [hoveredPie, setHoveredPie] = useState(null);
     const [featuredEvent, setFeaturedEvent] = useState(null);
     const [loadingFeaturedEvent, setLoadingFeaturedEvent] = useState(true);
+    const [featuredEventError, setFeaturedEventError] = useState(false);
+    const [plannerConfig, setPlannerConfig] = useState(null);
+    const [loadingPlannerConfig, setLoadingPlannerConfig] = useState(true);
+    const [plannerConfigError, setPlannerConfigError] = useState(false);
     const [showNoDebuffModal, setShowNoDebuffModal] = useState(false);
     const [bannerDetail, setBannerDetail] = useState(null);
     const [loadingBannerItem, setLoadingBannerItem] = useState(null);
     const bannerDetailRequest = useRef(null);
 
     useEffect(() => () => bannerDetailRequest.current?.abort(), []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const loadPlannerConfig = async () => {
+            try {
+                const response = await fetch('/api/planner/config', { signal: controller.signal });
+                if (!response.ok) throw new Error('Gagal memuat konfigurasi Perencana.');
+
+                const { config } = await response.json();
+                if (!config || typeof config !== 'object' || Array.isArray(config)) {
+                    throw new Error('Konfigurasi Perencana tidak tersedia.');
+                }
+                if (!controller.signal.aborted) setPlannerConfig(config);
+            } catch {
+                if (!controller.signal.aborted) setPlannerConfigError(true);
+            } finally {
+                if (!controller.signal.aborted) setLoadingPlannerConfig(false);
+            }
+        };
+
+        loadPlannerConfig();
+        return () => controller.abort();
+    }, []);
 
     const openBannerDetail = async (item, isSupport, rowKey, trigger) => {
         bannerDetailRequest.current?.abort();
@@ -116,25 +162,13 @@ export default function DashboardView({
         const fetchUpcomingCompetition = async () => {
             try {
                 const res = await fetch('/api/competition-events');
-                if (res.ok) {
-                    const json = await res.json();
-                    const list = Array.isArray(json) ? json : (json.data || []);
-                    if (list.length > 0 && isMounted) {
-                        const todayStr = new Date().toISOString().slice(0, 10);
-                        // Priority 1: Event that is currently ongoing
-                        let target = list.find(e => getEventStatus(e, todayStr).status === 'ongoing');
-                        // Priority 2: First upcoming event
-                        if (!target) {
-                            target = list.find(e => getEventStatus(e, todayStr).status === 'upcoming');
-                        }
-                        // Priority 3: First event in chronological order
-                        if (!target) {
-                            target = list[0];
-                        }
-                        setFeaturedEvent(target);
-                    }
-                }
+                if (!res.ok) throw new Error('Gagal memuat jadwal event.');
+                const json = await res.json();
+                const list = Array.isArray(json) ? json : json?.data;
+                if (!Array.isArray(list)) throw new Error('Jadwal event tidak tersedia.');
+                if (isMounted) setFeaturedEvent(selectFeaturedEvent(list));
             } catch (err) {
+                if (isMounted) setFeaturedEventError(true);
                 console.error('Failed to load upcoming competition for dashboard:', err);
             } finally {
                 if (isMounted) setLoadingFeaturedEvent(false);
@@ -187,6 +221,22 @@ export default function DashboardView({
         }
     };
 
+    const openFeaturedEvent = () => {
+        try {
+            const url = new URL(window.location.href);
+            if (featuredEvent?.id != null) {
+                url.searchParams.set('event', String(featuredEvent.id));
+                window.history.pushState({ eventId: featuredEvent.id }, '', url.toString());
+            } else if (url.searchParams.has('event')) {
+                url.searchParams.delete('event');
+                window.history.pushState({}, '', url.toString());
+            }
+        } catch {
+            // The Event Planner remains accessible if browser history cannot be updated.
+        }
+        setActiveTab('events');
+    };
+
     if (loading || !summaryData) {
         return (
             <div className="flex flex-col items-center justify-center min-h-[450px] space-y-3">
@@ -225,6 +275,16 @@ export default function DashboardView({
     const ssrRate = activePool.ssr_rate;
     const luckDiff = activePool.luck_diff;
     const isLucky = luckDiff >= 0;
+    const gachaCapacity = plannerConfig && calculateCurrentGachaCapacity(plannerConfig);
+    const featuredEventStatus = getEventStatus(featuredEvent, getJapanDateKey());
+    const eventSurface = SURFACE_MAP[featuredEvent?.surface]?.label;
+    const eventDistance = featuredEvent?.distance
+        ? `${formatCount.format(featuredEvent.distance)} m`
+        : DISTANCE_CATEGORY_MAP[featuredEvent?.distance_category]?.label;
+    const eventTrack = [featuredEvent?.venue, [eventSurface, eventDistance].filter(Boolean).join(' ')].filter(Boolean).join(' • ');
+    const eventDate = featuredEvent?.start_date
+        ? formatIndonesianDate(featuredEvent.start_date)
+        : featuredEvent?.date_label;
 
     const monthlyFans = career?.monthly_fans || 0;
     const circlePercent = Math.min(100, Math.round((monthlyFans / (circleGoal || 1)) * 100));
@@ -293,32 +353,39 @@ export default function DashboardView({
             </div>
 
             {/* 4 Hero KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-                {/* 1. Total Pulls */}
-                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Tarikan</span>
-                        <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                            <Sparkles className="w-5 h-5" />
+            <section aria-label="Ringkasan utama Dasbor" className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
+                <div className={`${kpiCardClass} flex flex-col`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2 className={kpiLabelClass}>Kapasitas Gacha</h2>
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <Calculator className="size-5" aria-hidden="true" />
                         </div>
                     </div>
-                    <div className="mt-3">
-                        <div className="text-3xl font-black text-slate-900 font-mono">
-                            {(gacha?.total_pulls || 0).toLocaleString()}
+                    {loadingPlannerConfig ? (
+                        <p role="status" className="mt-3 text-sm text-slate-600 dark:text-slate-300">Memuat kapasitas...</p>
+                    ) : plannerConfigError || !gachaCapacity ? (
+                        <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">Kapasitas belum tersedia</p>
+                    ) : (
+                        <div className="mt-3">
+                            <p className="flex flex-wrap items-baseline gap-x-2">
+                                <span className="font-mono text-3xl font-black text-slate-900 dark:text-slate-100">{formatCount.format(gachaCapacity.totalPulls)}</span>
+                                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Pull</span>
+                            </p>
+                            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300" title={`Gratis: ${formatCount.format(gachaCapacity.freeCarats)} • Berbayar: ${formatCount.format(gachaCapacity.paidCarats)}`}>
+                                {formatCount.format(gachaCapacity.totalCarats)} Carat • {formatTicketBalance(gachaCapacity)}
+                            </p>
                         </div>
-                        <div className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
-                            <span className="font-semibold text-emerald-700">SSR: {gacha?.ssr_count || 0}</span>
-                            <span>•</span>
-                            <span>Rate Dasar: 3.0%</span>
-                        </div>
-                    </div>
+                    )}
+                    <button type="button" onClick={() => setActiveTab('planner')} className={`${kpiLinkClass} text-emerald-700 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-100`}>
+                        Buka Perencana <ChevronRight className="size-4" aria-hidden="true" />
+                    </button>
                 </div>
 
                 {/* 2. Active Pity & Spark (Per-Banner) */}
-                <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow">
+                <div className={kpiCardClass}>
                     <div className="flex items-center justify-between">
                         <div className="min-w-0 pr-2">
-                            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Pity Aktif (Spark)</span>
+                            <h2 className={kpiLabelClass}>Pity Aktif (Spark)</h2>
                             <span className="block text-[11px] font-extrabold text-amber-600 dark:text-amber-400 truncate max-w-[200px]" title={activeBannerName || 'Pool Karakter'}>
                                 {activeBannerName ? activeBannerName : 'Pool Karakter'}
                             </span>
@@ -330,7 +397,7 @@ export default function DashboardView({
                     <div className="mt-3">
                         <div className="flex items-baseline gap-2">
                             <span className="text-3xl font-black text-slate-900 dark:text-slate-100 font-mono">{activePity}</span>
-                            <span className="text-xs font-semibold text-slate-400">/ 200 tarikan</span>
+                            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">/ 200 tarikan</span>
                         </div>
                         {/* Progress bar */}
                         <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 mt-2 overflow-hidden">
@@ -347,13 +414,14 @@ export default function DashboardView({
                         {/* Dropdown Selector for Multi-Banner Active Pity */}
                         {bannerPities.length > 1 && (
                             <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-1">
+                                <label htmlFor="dashboard-pity-banner" className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                                     Pilih Banner Pity:
                                 </label>
                                 <select
+                                    id="dashboard-pity-banner"
                                     value={selectedPityBannerId || bannerPities[0]?.banner_id}
                                     onChange={(e) => setSelectedPityBannerId(Number(e.target.value))}
-                                    className="w-full text-xs font-bold py-1.5 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/50 cursor-pointer transition-colors truncate"
+                                    className="w-full min-w-0 max-w-full text-xs font-bold py-1.5 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/50 cursor-pointer transition-colors truncate"
                                 >
                                     {bannerPities.map(bp => (
                                         <option key={bp.banner_id} value={bp.banner_id}>
@@ -366,88 +434,63 @@ export default function DashboardView({
                     </div>
                 </div>
 
-                {/* 3. Real SSR Rate (Separated by Standard 3% vs Boosted 4.5%) */}
-                <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Hit Rate SSR</span>
-                            <span className="block text-[10px] font-extrabold text-amber-600 dark:text-amber-400">
-                                {activePool.name || `Pool ${activePool.base_rate}%`}
-                            </span>
-                        </div>
-                        <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${isLucky ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300'}`}>
-                            <TrendingUp className="w-5 h-5" />
+                <div className={`${kpiCardClass} flex flex-col`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2 className={kpiLabelClass}>Event Berikutnya</h2>
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            <CalendarDays className="size-5" aria-hidden="true" />
                         </div>
                     </div>
-                    <div className="mt-3">
-                        <div className="text-3xl font-black text-slate-900 dark:text-slate-100 font-mono">
-                            {Number(ssrRate).toFixed(2)}%
+                    {loadingFeaturedEvent ? (
+                        <p role="status" className="mt-3 text-sm text-slate-600 dark:text-slate-300">Memuat jadwal...</p>
+                    ) : featuredEvent ? (
+                        <div className="mt-3 space-y-1">
+                            <p className="line-clamp-2 break-words text-base font-black leading-tight text-slate-900 dark:text-slate-100" title={featuredEvent.event_name}>
+                                {featuredEvent.event_name}
+                            </p>
+                            <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                                {featuredEventStatus.status === 'upcoming' && featuredEventStatus.range?.hasExactStart && featuredEventStatus.diffDays
+                                    ? `${featuredEventStatus.diffDays} hari lagi`
+                                    : featuredEventStatus.label}
+                            </p>
+                            {eventDate && <p className="text-xs text-slate-600 dark:text-slate-300">{eventDate}</p>}
+                            {eventTrack && <p className="text-xs text-slate-600 dark:text-slate-300">{eventTrack}</p>}
                         </div>
-                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                            <span className={`inline-flex items-center text-xs font-bold px-2 py-0.5 rounded-full ${
-                                isLucky ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300'
-                            }`}>
-                                {isLucky ? `+${Number(luckDiff).toFixed(2)}% Beruntung` : `${Number(luckDiff).toFixed(2)}% Kurang Beruntung`}
-                            </span>
-                            <span className="text-[11px] text-slate-400 font-mono">
-                                {activePool.total_pulls || 0} tarikan ({activePool.ssr_count || 0} SSR)
-                            </span>
-                        </div>
-                        {/* Quick Base Rate & Pool Switcher */}
-                        <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 text-[10px] font-bold flex-wrap">
-                            <span className="text-slate-400">Pool Rate:</span>
-                            <button
-                                type="button"
-                                onClick={() => setBaseRate?.(3.0)}
-                                className={`px-2 py-0.5 rounded-lg cursor-pointer transition-colors ${baseRate === 3.0 ? 'bg-emerald-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'}`}
-                            >
-                                Standar 3.0%
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setBaseRate?.(4.5)}
-                                title="Tarikan banner Premium Pretty Derby (Anniv, Movie & Special Debut) rate 4.5%"
-                                className={`px-2 py-0.5 rounded-lg cursor-pointer transition-colors ${baseRate === 4.5 ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'}`}
-                            >
-                                Premium 4.5%
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setBaseRate?.(1.0)}
-                                title="Gabungan semua tarikan dari semua banner"
-                                className={`px-1.5 py-0.5 rounded-lg cursor-pointer transition-colors ${baseRate !== 3.0 && baseRate !== 4.5 ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'}`}
-                            >
-                                Semua
-                            </button>
-                        </div>
-                    </div>
+                    ) : (
+                        <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+                            {featuredEventError ? 'Jadwal belum tersedia' : 'Belum ada event terjadwal'}
+                        </p>
+                    )}
+                    <button type="button" onClick={openFeaturedEvent} className={`${kpiLinkClass} text-indigo-700 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-100`}>
+                        Buka Event Planner <ChevronRight className="size-4" aria-hidden="true" />
+                    </button>
                 </div>
 
                 {/* 4. Circle Monthly Fans */}
-                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Fans Bulanan (Career Run Lokal)</span>
-                        <div className="w-10 h-10 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center">
+                <div className={kpiCardClass}>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2 className={kpiLabelClass}>Fans Bulanan (Career Run Lokal)</h2>
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
                             <Users className="w-5 h-5" />
                         </div>
                     </div>
                     <div className="mt-3">
-                        <div className="text-2xl sm:text-3xl font-black text-slate-900 font-mono truncate">
-                            {(monthlyFans).toLocaleString()}
+                        <div className="truncate font-mono text-2xl font-black text-slate-900 dark:text-slate-100 sm:text-3xl">
+                            {formatCount.format(monthlyFans)}
                         </div>
-                        <div className="w-full bg-slate-100 rounded-full h-2 mt-2 overflow-hidden">
+                        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 mt-2 overflow-hidden">
                             <div 
                                 className="h-full bg-gradient-to-r from-teal-500 to-emerald-600 rounded-full transition-all duration-500"
                                 style={{ width: `${circlePercent}%` }}
                             ></div>
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-1.5 flex justify-between font-medium">
+                        <div className="mt-1.5 flex flex-wrap justify-between gap-x-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                             <span>Target: {(circleGoal / 1000000).toFixed(0)}M</span>
-                            <span className="font-semibold text-teal-700">{circlePercent}% tercapai</span>
+                            <span className="font-semibold text-teal-700 dark:text-teal-300">{circlePercent}% tercapai</span>
                         </div>
                     </div>
                 </div>
-            </div>
+            </section>
 
             {/* Daily Circle Pace & Run Estimator Widget */}
             <CirclePaceWidget circleGoal={circleGoal} />
@@ -639,9 +682,7 @@ export default function DashboardView({
             {/* Featured Upcoming / Ongoing Competition Event */}
             {featuredEvent && (() => {
                 const isCM = featuredEvent.event_type === 'champions_meeting';
-                const todayStr = new Date().toISOString().slice(0, 10);
-                const featuredEventStatus = getEventStatus(featuredEvent, todayStr);
-                const isOngoing = featuredEventStatus?.status === 'ongoing';
+                const isOngoing = featuredEventStatus.status === 'ongoing';
 
                 return (
                     <div className={`rounded-3xl p-5 sm:p-6 border transition-all duration-200 shadow-sm ${
@@ -687,18 +728,7 @@ export default function DashboardView({
                             {/* Direct Button to Event Planner */}
                             <button
                                 type="button"
-                                onClick={() => {
-                                    try {
-                                        if (featuredEvent?.id) {
-                                            const url = new URL(window.location.href);
-                                            url.searchParams.set('event', String(featuredEvent.id));
-                                            window.history.pushState({ eventId: featuredEvent.id }, '', url.toString());
-                                        }
-                                    } catch {
-                                        // ignore
-                                    }
-                                    setActiveTab('events');
-                                }}
+                                onClick={openFeaturedEvent}
                                 className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs self-start sm:self-center shrink-0"
                                 title="Buka dan lihat event ini langsung pada halaman Event Planner"
                             >
@@ -778,18 +808,7 @@ export default function DashboardView({
                             {/* Quick View Button */}
                             <button
                                 type="button"
-                                onClick={() => {
-                                    try {
-                                        if (featuredEvent?.id) {
-                                            const url = new URL(window.location.href);
-                                            url.searchParams.set('event', String(featuredEvent.id));
-                                            window.history.pushState({ eventId: featuredEvent.id }, '', url.toString());
-                                        }
-                                    } catch {
-                                        // ignore
-                                    }
-                                    setActiveTab('events');
-                                }}
+                                onClick={openFeaturedEvent}
                                 className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs self-stretch md:self-auto shrink-0"
                             >
                                 <span>Lihat di Halaman Event</span>
@@ -949,19 +968,54 @@ export default function DashboardView({
                 </div>
 
                 {/* Gacha Rarity Distribution Chart (1 column) */}
-                <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <section aria-labelledby="dashboard-rarity-heading" className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                     <div>
                         <div className="flex items-center justify-between mb-2">
-                            <h2 className="text-base font-black text-slate-900">Distribusi Rarity</h2>
+                            <h2 id="dashboard-rarity-heading" className="text-base font-black text-slate-900 dark:text-slate-100">Distribusi Rarity</h2>
                             <button 
+                                type="button"
                                 onClick={() => setActiveTab('gacha')}
-                                className="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-0.5"
+                                className="flex items-center gap-0.5 rounded text-xs font-bold text-amber-700 hover:text-amber-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-amber-300 dark:hover:text-amber-100"
                             >
                                 <span>Gacha</span>
                                 <ChevronRight className="w-3.5 h-3.5" />
                             </button>
                         </div>
-                        <p className="text-xs text-slate-500 mb-4">Distribusi tarikan SSR, SR, dan R</p>
+                        <div className="my-4 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Performa SSR</h3>
+                                <TrendingUp className="size-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                            </div>
+                            <p className="mt-1 text-xs font-semibold text-slate-600 dark:text-slate-300">{activePool.name || `Pool ${activePool.base_rate}%`}</p>
+                            <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                                <span className="font-mono text-2xl font-black text-slate-900 dark:text-slate-100">{Number(ssrRate).toFixed(2)}%</span>
+                                <span className="text-xs text-slate-600 dark:text-slate-300">
+                                    {formatCount.format(activePool.ssr_count || 0)} SSR / {formatCount.format(activePool.total_pulls || 0)} tarikan
+                                </span>
+                            </div>
+                            <p className={`mt-1 text-xs font-bold ${isLucky ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                                {isLucky ? `+${Number(luckDiff).toFixed(2)}% Beruntung` : `${Number(luckDiff).toFixed(2)}% Kurang Beruntung`}
+                            </p>
+                            <div role="group" aria-label="Pool tarikan SSR" className="mt-3 flex flex-wrap gap-1.5">
+                                {ssrPools.map(({ rate, label, title }) => {
+                                    const selected = rate === 1.0 ? baseRate !== 3.0 && baseRate !== 4.5 : baseRate === rate;
+                                    return (
+                                        <button
+                                            key={rate}
+                                            type="button"
+                                            onClick={() => setBaseRate?.(rate)}
+                                            aria-pressed={selected}
+                                            title={title}
+                                            className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 ${selected
+                                                ? 'bg-emerald-700 text-white dark:bg-emerald-300 dark:text-emerald-950'
+                                                : 'bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600'}`}
+                                        >
+                                            {label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
 
                         <div className="h-44 w-full relative">
                             {gacha?.total_pulls > 0 ? (
@@ -982,39 +1036,40 @@ export default function DashboardView({
                                         </Pie>
                                         <Tooltip 
                                             formatter={(val, name) => [`${val} tarikan`, name]}
-                                            contentStyle={{ backgroundColor: '#ffffff', borderRadius: '10px', border: '1px solid #e2e8f0' }}
+                                            contentStyle={{ backgroundColor: '#ffffff', color: '#0f172a', borderRadius: '10px', border: '1px solid #e2e8f0' }}
+                                            itemStyle={{ color: '#0f172a' }}
                                             wrapperStyle={{ zIndex: 40 }}
                                         />
                                     </PieChart>
                                 </ResponsiveContainer>
                             ) : (
-                                <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                                <div className="h-full flex items-end justify-center pb-4 text-xs text-slate-600 dark:text-slate-300">
                                     Belum ada tarikan tercatat.
                                 </div>
                             )}
                             <div className={`absolute inset-0 flex flex-col items-center justify-center pointer-events-none transition-opacity duration-150 z-0 ${hoveredPie ? 'opacity-0' : 'opacity-100'}`}>
                                 <span className="text-xl font-black text-slate-800 dark:text-slate-100 font-mono">{gacha?.total_pulls || 0}</span>
-                                <span className="text-[10px] text-slate-400 font-semibold uppercase">Tarikan</span>
+                                <span className="text-[10px] font-semibold uppercase text-slate-600 dark:text-slate-300">Total Tarikan</span>
                             </div>
                         </div>
                     </div>
 
-                    <div className="space-y-2 pt-3 border-t border-slate-100">
+                    <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                         {pieData.map((item, idx) => (
                             <div key={idx} className="flex items-center justify-between text-xs">
                                 <div className="flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }}></span>
-                                    <span className="font-semibold text-slate-700">{item.name}</span>
+                                    <span className="font-semibold text-slate-700 dark:text-slate-300">{item.name}</span>
                                 </div>
-                                <div className="font-mono font-bold text-slate-900">
-                                    {item.value} <span className="text-[11px] text-slate-400 font-normal">
+                                <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                                    {item.value} <span className="text-[11px] font-normal text-slate-600 dark:text-slate-300">
                                         ({gacha?.total_pulls > 0 ? ((item.value / gacha.total_pulls) * 100).toFixed(1) : 0}%)
                                     </span>
                                 </div>
                             </div>
                         ))}
                     </div>
-                </div>
+                </section>
             </div>
 
             {/* Recent Feeds Grid */}

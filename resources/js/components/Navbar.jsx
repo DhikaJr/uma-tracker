@@ -68,7 +68,7 @@ export default function Navbar({
                             <span className="font-black text-sm sm:text-base tracking-tight bg-gradient-to-r from-emerald-100 via-white to-amber-200 bg-clip-text text-transparent whitespace-nowrap">
                                 UMA COMPANION
                             </span>
-                            <span className="px-1.5 py-0.5 text-[9px] uppercase font-black tracking-wider badge-trainer-hub rounded-full whitespace-nowrap" style={{ backgroundColor: '#fbbf24', color: '#090d16' }}>
+                            <span className="hidden px-1.5 py-0.5 text-[9px] uppercase font-black tracking-wider badge-trainer-hub rounded-full whitespace-nowrap min-[420px]:inline" style={{ backgroundColor: '#fbbf24', color: '#090d16' }}>
                                 Trainer Hub
                             </span>
                         </div>
