@@ -144,13 +144,13 @@ class CompetitionEventTest extends TestCase
     }
 
     /**
-     * Test that CompetitionEventSeeder seeds exactly six official events.
+     * Test that the seeder includes the official schedule through May 2027.
      */
-    public function test_seeder_produces_exactly_six_official_events(): void
+    public function test_seeder_produces_official_events_through_may_2027(): void
     {
         $this->seed(CompetitionEventSeeder::class);
 
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
 
         $first = CompetitionEvent::where('year', 2026)->where('month', 10)->first();
         $this->assertNotNull($first);
@@ -173,15 +173,15 @@ class CompetitionEventTest extends TestCase
     public function test_seeder_is_idempotent(): void
     {
         $this->seed(CompetitionEventSeeder::class);
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
 
         // Run seeder second time
         $this->seed(CompetitionEventSeeder::class);
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
 
         // Run seeder third time
         $this->seed(CompetitionEventSeeder::class);
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
     }
 
     /**
@@ -198,7 +198,7 @@ class CompetitionEventTest extends TestCase
 
         $events = $response->json('data');
         $this->assertIsArray($events);
-        $this->assertCount(6, $events);
+        $this->assertCount(8, $events);
 
         // 1. Oct 2026 (exact: 2026-10-20)
         $this->assertSame(2026, $events[0]['year']);
@@ -214,10 +214,11 @@ class CompetitionEventTest extends TestCase
         $this->assertSame('2026-11-22', $events[1]['start_date']);
         $this->assertSame('league_of_heroes', $events[1]['event_type']);
 
-        // 3. Late Dec 2026
+        // 3. Exact Dec 2026 (21 December 2026)
         $this->assertSame(2026, $events[2]['year']);
         $this->assertSame(12, $events[2]['month']);
-        $this->assertSame('late', $events[2]['period']);
+        $this->assertSame('exact', $events[2]['period']);
+        $this->assertSame('2026-12-21', $events[2]['start_date']);
         $this->assertSame('champions_meeting', $events[2]['event_type']);
         $this->assertSame('Champions Meeting LONG', $events[2]['event_name']);
 
@@ -242,6 +243,57 @@ class CompetitionEventTest extends TestCase
         $this->assertSame('late', $events[5]['period']);
         $this->assertSame('champions_meeting', $events[5]['event_type']);
         $this->assertSame('Champions Meeting MILE', $events[5]['event_name']);
+
+        $this->assertSame('cm-2027-04', $events[6]['event_key']);
+        $this->assertSame('Akhir April 2027', $events[6]['date_label']);
+        $this->assertSame('turf', $events[6]['surface']);
+        $this->assertSame('middle', $events[6]['distance_category']);
+
+        $this->assertSame('loh-2027-05', $events[7]['event_key']);
+        $this->assertSame('Akhir Mei 2027', $events[7]['date_label']);
+        $this->assertSame('turf', $events[7]['surface']);
+        $this->assertSame('long', $events[7]['distance_category']);
+    }
+
+    public function test_updated_schedule_is_available_on_a_database_with_the_old_schedule(): void
+    {
+        $this->seed(CompetitionEventSeeder::class);
+        CompetitionEvent::whereIn('event_key', ['cm-2027-04', 'loh-2027-05'])->delete();
+        CompetitionEvent::where('event_key', 'cm-2026-12')->update([
+            'period' => 'late',
+            'date_label' => 'Akhir Desember 2026',
+            'start_date' => null,
+        ]);
+        CompetitionEvent::where('event_key', 'loh-2027-02')->update([
+            'venue' => null,
+            'distance' => null,
+        ]);
+        CompetitionSyncService::setStoragePath(storage_path('framework/testing/test_competition_live_sync.json'));
+        $this->assertTrue(CompetitionSyncService::saveLiveSyncData([
+            'last_synced_at' => '2026-11-25T00:00:00+00:00',
+            'status' => 'success',
+            'events' => [
+                'cm-2026-12' => ['period' => 'late', 'date_label' => 'Akhir Desember 2026', 'start_date' => null],
+            ],
+            'guides' => [],
+        ]));
+
+        $this->getJson('/api/competition-events')->assertOk()
+            ->assertJsonCount(8, 'data')
+            ->assertJsonPath('data.2.period', 'exact')
+            ->assertJsonPath('data.2.start_date', '2026-12-21')
+            ->assertJsonPath('data.2.date_label', '21 Desember 2026')
+            ->assertJsonPath('data.4.venue', 'Funabashi')
+            ->assertJsonPath('data.4.distance', 2400)
+            ->assertJsonPath('data.6.id', 'cm-2027-04')
+            ->assertJsonPath('data.7.id', 'loh-2027-05');
+
+        $this->getJson('/api/competition-events/loh-2027-05')->assertOk()
+            ->assertJsonPath('data.id', 'loh-2027-05')
+            ->assertJsonPath('data.start_date', null)
+            ->assertJsonPath('data.venue', null)
+            ->assertJsonPath('data.distance', null);
+        $this->assertDatabaseCount('competition_events', 6);
     }
 
     /**
@@ -258,13 +310,13 @@ class CompetitionEventTest extends TestCase
 
         // Feb 2027 event (Index 4)
         $febEvent = $events[4];
-        $this->assertNull($febEvent['venue']);
-        $this->assertNull($febEvent['distance']);
-        $this->assertNull($febEvent['direction']);
-        $this->assertNull($febEvent['season']);
-        $this->assertNull($febEvent['time_of_day']);
-        $this->assertNull($febEvent['weather']);
-        $this->assertNull($febEvent['track_condition']);
+        $this->assertSame('Funabashi', $febEvent['venue']);
+        $this->assertSame(2400, $febEvent['distance']);
+        $this->assertSame('left', $febEvent['direction']);
+        $this->assertSame('winter', $febEvent['season']);
+        $this->assertSame('day', $febEvent['time_of_day']);
+        $this->assertSame('random', $febEvent['weather']);
+        $this->assertSame('random', $febEvent['track_condition']);
         $this->assertNull($febEvent['special_rule']);
         $this->assertNull($febEvent['start_date']);
 
@@ -554,8 +606,8 @@ class CompetitionEventTest extends TestCase
     {
         $this->seed(CompetitionEventSeeder::class);
 
-        // February 2027 LoH (Venue and Distance are NULL)
-        $event = CompetitionEvent::where('year', 2027)->where('month', 2)->firstOrFail();
+        // May 2027 LoH (venue and distance have not been announced).
+        $event = CompetitionEvent::where('event_key', 'loh-2027-05')->firstOrFail();
 
         $this->assertFalse($event->is_fully_confirmed);
         $recs = $event->recommended_green_skills;
@@ -628,7 +680,7 @@ class CompetitionEventTest extends TestCase
 
     /**
      * Test that API /api/competition-events attaches official GameTora racetrack course details
-     * for fully confirmed events (#1, #2, #3), and leaves it NULL for unconfirmed events (#4, #5, #6).
+     * for confirmed events, and leaves it NULL for events without announced venues.
      */
     public function test_racetrack_course_attachment_on_events_api(): void
     {
@@ -638,7 +690,7 @@ class CompetitionEventTest extends TestCase
         $response->assertOk();
 
         $events = $response->json('data');
-        $this->assertCount(6, $events);
+        $this->assertCount(8, $events);
 
         // Event #1: Oct 2026 CM Classic (Kyoto 2200m Turf Outer)
         $this->assertNotNull($events[0]['racetrack_course']);
@@ -666,20 +718,23 @@ class CompetitionEventTest extends TestCase
         $this->assertSame('tokyo', $events[3]['racetrack_course']['track_slug']);
         $this->assertSame(2400, $events[3]['racetrack_course']['course']['length']);
 
-        // Events #5, #6: Unannounced events must strictly have NULL racetrack_course
-        $this->assertNull($events[4]['racetrack_course']);
+        $this->assertSame('funabashi', $events[4]['racetrack_course']['track_slug']);
+        $this->assertSame(2400, $events[4]['racetrack_course']['course']['length']);
+
         $this->assertNull($events[5]['racetrack_course']);
+        $this->assertNull($events[6]['racetrack_course']);
+        $this->assertNull($events[7]['racetrack_course']);
     }
 
     public function test_event_key_lifecycle_and_in_place_update_without_duplication(): void
     {
         $this->seed(CompetitionEventSeeder::class);
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
 
         $febEvent = CompetitionEvent::where('event_key', 'loh-2027-02')->first();
         $this->assertNotNull($febEvent);
         $this->assertSame('mid', $febEvent->period);
-        $this->assertNull($febEvent->venue);
+        $this->assertSame('Funabashi', $febEvent->venue);
         $this->assertNull($febEvent->start_date);
 
         // Update when details become confirmed
@@ -692,7 +747,7 @@ class CompetitionEventTest extends TestCase
             ]
         );
 
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
 
         $updated = CompetitionEvent::where('event_key', 'loh-2027-02')->first();
         $this->assertNotNull($updated);
@@ -1105,17 +1160,16 @@ class CompetitionEventTest extends TestCase
     {
         $this->seed(CompetitionEventSeeder::class);
 
-        // 1. Unannounced event (Feb 2027 LoH)
-        $lohFeb = CompetitionEvent::where('event_key', 'loh-2027-02')->firstOrFail();
-        $this->assertFalse($lohFeb->is_fully_confirmed);
+        $lohMay = CompetitionEvent::where('event_key', 'loh-2027-05')->firstOrFail();
+        $this->assertFalse($lohMay->is_fully_confirmed);
 
-        $recFeb = $lohFeb->recommended_build_guide;
-        $this->assertFalse($recFeb['is_fully_confirmed']);
-        $this->assertFalse($recFeb['has_guide_reference']);
-        $this->assertEmpty($recFeb['stat_tiers']);
-        $this->assertNull($recFeb['recovery_guide']);
-        $this->assertEmpty($recFeb['reference_recovery_catalog']);
-        $this->assertSame('Rekomendasi target stats dan kebutuhan recovery belum ditampilkan karena detail lintasan dan jarak resmi belum diumumkan secara lengkap oleh Cygames.', $recFeb['disclaimer']);
+        $guide = $lohMay->recommended_build_guide;
+        $this->assertFalse($guide['is_fully_confirmed']);
+        $this->assertFalse($guide['has_guide_reference']);
+        $this->assertEmpty($guide['stat_tiers']);
+        $this->assertNull($guide['recovery_guide']);
+        $this->assertEmpty($guide['reference_recovery_catalog']);
+        $this->assertSame('Rekomendasi target stats dan kebutuhan recovery belum ditampilkan karena detail lintasan dan jarak resmi belum diumumkan secara lengkap oleh Cygames.', $guide['disclaimer']);
 
         // 2. Event with confirmed track but NO community guide entry
         $eventNoGuide = CompetitionEvent::create([
@@ -1438,18 +1492,18 @@ class CompetitionEventTest extends TestCase
             ),
         ]);
 
-        // Prior to sync: loh-2027-02 has null venue and distance
+        // Prior to sync: loh-2027-02 uses the official broadcast data.
         $lohBefore = CompetitionEvent::where('event_key', 'loh-2027-02')->firstOrFail();
-        $this->assertNull($lohBefore->venue);
-        $this->assertNull($lohBefore->distance);
-        $this->assertFalse($lohBefore->is_fully_confirmed);
+        $this->assertSame('Funabashi', $lohBefore->venue);
+        $this->assertSame(2400, $lohBefore->distance);
+        $this->assertTrue($lohBefore->is_fully_confirmed);
 
         // Trigger Sync API Endpoint
         $syncResponse = $this->postJson('/api/competition-events/sync');
 
         $syncResponse->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('events_checked', 6);
+            ->assertJsonPath('events_checked', 8);
 
         $this->assertContains('loh-2027-02', $syncResponse->json('updated_events'));
         $this->assertFileExists($testSyncPath);

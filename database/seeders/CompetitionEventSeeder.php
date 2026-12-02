@@ -9,6 +9,8 @@ use Illuminate\Database\Seeder;
 
 class CompetitionEventSeeder extends Seeder
 {
+    private const PAKALIVE_NOVEMBER_2026 = 'https://www.youtube.com/watch?v=9yqgwmWVSlI';
+
     /**
      * Canonical official Cygames CM & LoH competition schedule definitions.
      *
@@ -65,9 +67,9 @@ class CompetitionEventSeeder extends Seeder
             'event_name' => 'Champions Meeting LONG',
             'year' => 2026,
             'month' => 12,
-            'period' => 'late',
-            'date_label' => 'Akhir Desember 2026',
-            'start_date' => null,
+            'period' => 'exact',
+            'date_label' => '21 Desember 2026',
+            'start_date' => '2026-12-21',
             'venue' => 'Nakayama',
             'surface' => 'turf',
             'distance' => 2500,
@@ -79,7 +81,7 @@ class CompetitionEventSeeder extends Seeder
             'track_condition' => 'good',
             'special_rule' => null,
             'source_name' => 'Cygames',
-            'source_url' => 'https://umamusume.jp/news/detail?id=3525',
+            'source_url' => self::PAKALIVE_NOVEMBER_2026,
         ],
         'cm-2027-01' => [
             'event_key' => 'cm-2027-01',
@@ -101,7 +103,7 @@ class CompetitionEventSeeder extends Seeder
             'track_condition' => 'good',
             'special_rule' => null,
             'source_name' => 'Cygames',
-            'source_url' => 'https://umamusume.jp/news/detail?id=3525',
+            'source_url' => self::PAKALIVE_NOVEMBER_2026,
         ],
         'loh-2027-02' => [
             'event_key' => 'loh-2027-02',
@@ -112,18 +114,18 @@ class CompetitionEventSeeder extends Seeder
             'period' => 'mid',
             'date_label' => 'Pertengahan Februari 2027',
             'start_date' => null,
-            'venue' => null,
+            'venue' => 'Funabashi',
             'surface' => 'dirt',
-            'distance' => null,
+            'distance' => 2400,
             'distance_category' => 'middle',
-            'direction' => null,
-            'season' => null,
-            'time_of_day' => null,
-            'weather' => null,
-            'track_condition' => null,
+            'direction' => 'left',
+            'season' => 'winter',
+            'time_of_day' => 'day',
+            'weather' => 'random',
+            'track_condition' => 'random',
             'special_rule' => null,
             'source_name' => 'Cygames',
-            'source_url' => 'https://umamusume.jp/news/detail?id=3525',
+            'source_url' => self::PAKALIVE_NOVEMBER_2026,
         ],
         'cm-2027-03' => [
             'event_key' => 'cm-2027-03',
@@ -145,13 +147,57 @@ class CompetitionEventSeeder extends Seeder
             'track_condition' => null,
             'special_rule' => 'no_debuff',
             'source_name' => 'Cygames',
-            'source_url' => 'https://umamusume.jp/news/detail?id=3525',
+            'source_url' => self::PAKALIVE_NOVEMBER_2026,
+        ],
+        'cm-2027-04' => [
+            'event_key' => 'cm-2027-04',
+            'event_type' => 'champions_meeting',
+            'event_name' => 'Champions Meeting CLASSIC',
+            'year' => 2027,
+            'month' => 4,
+            'period' => 'late',
+            'date_label' => 'Akhir April 2027',
+            'start_date' => null,
+            'venue' => null,
+            'surface' => 'turf',
+            'distance' => null,
+            'distance_category' => 'middle',
+            'direction' => null,
+            'season' => null,
+            'time_of_day' => null,
+            'weather' => null,
+            'track_condition' => null,
+            'special_rule' => null,
+            'source_name' => 'Cygames',
+            'source_url' => self::PAKALIVE_NOVEMBER_2026,
+        ],
+        'loh-2027-05' => [
+            'event_key' => 'loh-2027-05',
+            'event_type' => 'league_of_heroes',
+            'event_name' => 'League of Heroes',
+            'year' => 2027,
+            'month' => 5,
+            'period' => 'late',
+            'date_label' => 'Akhir Mei 2027',
+            'start_date' => null,
+            'venue' => null,
+            'surface' => 'turf',
+            'distance' => null,
+            'distance_category' => 'long',
+            'direction' => null,
+            'season' => null,
+            'time_of_day' => null,
+            'weather' => null,
+            'track_condition' => null,
+            'special_rule' => null,
+            'source_name' => 'Cygames',
+            'source_url' => self::PAKALIVE_NOVEMBER_2026,
         ],
     ];
 
     /**
      * Run the database seeds.
-     * Inserts the 6 officially announced Cygames 2026-2027 competition events.
+     * Inserts the officially announced Cygames competition events.
      * Guaranteed to be idempotent: running multiple times never duplicates rows.
      */
     public function run(): void

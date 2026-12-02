@@ -288,7 +288,7 @@ export default function CompetitionEventsView({ onNotify }) {
                 const urlParams = new URLSearchParams(window.location.search);
                 const eventId = urlParams.get('event');
                 if (eventId && events.length > 0) {
-                    const found = events.find(e => String(e.id) === String(eventId));
+                    const found = events.find(e => String(e.id) === eventId || e.event_key === eventId);
                     if (found) {
                         setSelectedEvent(found);
                         return;

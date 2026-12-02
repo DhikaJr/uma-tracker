@@ -191,7 +191,7 @@ class CompetitionSyncService
         }
 
         // Fetch all events chronologically (overlay is applied automatically via booted() retrieval)
-        $events = CompetitionEvent::chronological()->get()->map(function (CompetitionEvent $event) {
+        $events = CompetitionEvent::schedule()->map(function (CompetitionEvent $event) {
             $arr = $event->toArray();
             $arr['racetrack_course'] = CompetitionRacetrackHelper::findCourse($event);
 

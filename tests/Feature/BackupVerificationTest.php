@@ -1182,7 +1182,7 @@ class BackupVerificationTest extends TestCase
     {
         // 1. Seed official events and record snapshot
         (new CompetitionEventSeeder)->run();
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
 
         $officialSnapshot = CompetitionEvent::orderBy('id')->get()->map(fn ($e) => [
             'event_key' => $e->event_key,
@@ -1227,7 +1227,7 @@ class BackupVerificationTest extends TestCase
 
         // 3. Test overwrite mode: competition_events must be ignored completely
         $this->backupService->import($maliciousPayload, 'overwrite');
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
         $this->assertFalse(CompetitionEvent::where('event_key', 'cm-2099-99')->exists());
         $this->assertSame('Champions Meeting CLASSIC', CompetitionEvent::where('event_key', 'cm-2026-10')->value('event_name'));
 
@@ -1241,7 +1241,7 @@ class BackupVerificationTest extends TestCase
 
         // 4. Test merge mode: competition_events must also be ignored
         $this->backupService->import($maliciousPayload, 'merge');
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
         $this->assertFalse(CompetitionEvent::where('event_key', 'cm-2099-99')->exists());
 
         // 5. Test auto-seeding when table is empty
@@ -1265,7 +1265,7 @@ class BackupVerificationTest extends TestCase
             ],
         ];
         $this->backupService->import($cleanPayload, 'overwrite');
-        $this->assertSame(6, CompetitionEvent::count());
+        $this->assertSame(8, CompetitionEvent::count());
 
         // 6. Test atomicity and full rollback if seeder fails during restore
         CompetitionEvent::query()->delete();

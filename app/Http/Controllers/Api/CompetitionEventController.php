@@ -21,7 +21,7 @@ class CompetitionEventController extends Controller
      */
     public function index(): JsonResponse
     {
-        $events = CompetitionEvent::chronological()->get()->map(function (CompetitionEvent $event) {
+        $events = CompetitionEvent::schedule()->map(function (CompetitionEvent $event) {
             $data = $event->toArray();
             $data['racetrack_course'] = CompetitionRacetrackHelper::findCourse($event);
 
@@ -67,9 +67,13 @@ class CompetitionEventController extends Controller
     /**
      * Display the specified competition event.
      */
-    public function show(int $id): JsonResponse
+    public function show(string $id): JsonResponse
     {
-        $event = CompetitionEvent::findOrFail($id);
+        $event = ctype_digit($id)
+            ? CompetitionEvent::findOrFail($id)
+            : (CompetitionEvent::where('event_key', $id)->first() ?? CompetitionEvent::fromOfficialSchedule($id));
+        abort_if($event === null, 404);
+
         $data = $event->toArray();
         $data['racetrack_course'] = CompetitionRacetrackHelper::findCourse($event);
 

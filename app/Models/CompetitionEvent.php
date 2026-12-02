@@ -9,6 +9,7 @@ use App\Support\CompetitionGreenSkillRecommender;
 use App\Support\CompetitionStatRecoveryRecommender;
 use Database\Seeders\CompetitionEventSeeder;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -26,6 +27,9 @@ class CompetitionEvent extends Model
         static::retrieved(function (self $event) {
             $canonical = CompetitionEventSeeder::OFFICIAL_EVENTS[$event->event_key] ?? null;
             if ($canonical) {
+                $newVenue = $canonical['venue'] !== null && $event->venue === null;
+                $newExactDate = $canonical['period'] === 'exact' && $event->start_date === null;
+
                 // Overlay newly announced race parameters where persistent DB currently holds NULL
                 foreach ($canonical as $attr => $val) {
                     if ($val !== null && $event->getAttribute($attr) === null) {
@@ -33,28 +37,71 @@ class CompetitionEvent extends Model
                     }
                 }
 
-                // For loh-2026-11: overlay confirmed start_date and exact period if not yet set
-                if ($event->event_key === 'loh-2026-11' && $event->getAttribute('period') === 'late') {
-                    $event->setAttribute('period', 'exact');
-                    $event->setAttribute('start_date', '2026-11-22');
-                    $event->setAttribute('date_label', '22 November 2026');
-                    $event->setAttribute('source_url', 'https://umamusume.jp/news/detail?id=3525');
+                if ($newExactDate) {
+                    $event->setAttribute('period', $canonical['period']);
+                    $event->setAttribute('date_label', $canonical['date_label']);
                 }
 
-                // Overlay dynamic live sync data if available
-                $syncData = CompetitionSyncService::getLiveSyncData();
-                $liveEvent = $syncData['events'][$event->event_key] ?? null;
-                if (is_array($liveEvent)) {
-                    foreach ($liveEvent as $attr => $val) {
-                        if ($val !== null) {
-                            $event->setAttribute($attr, $val);
-                        }
-                    }
+                if ($newExactDate || $newVenue) {
+                    $event->setAttribute('source_url', $canonical['source_url']);
                 }
 
+                $event->applyLiveSchedule();
                 $event->syncOriginal();
             }
         });
+    }
+
+    private function applyLiveSchedule(): void
+    {
+        $liveEvent = CompetitionSyncService::getLiveSyncData()['events'][$this->event_key] ?? null;
+        if (! is_array($liveEvent)) {
+            return;
+        }
+
+        if ($this->start_date !== null && ! isset($liveEvent['start_date'])) {
+            unset($liveEvent['period'], $liveEvent['date_label'], $liveEvent['source_name'], $liveEvent['source_url']);
+        }
+
+        foreach ($liveEvent as $attribute => $value) {
+            if ($value !== null) {
+                $this->setAttribute($attribute, $value);
+            }
+        }
+    }
+
+    public static function fromOfficialSchedule(string $eventKey): ?self
+    {
+        $canonical = CompetitionEventSeeder::OFFICIAL_EVENTS[$eventKey] ?? null;
+        if ($canonical === null) {
+            return null;
+        }
+
+        $event = new self($canonical);
+        $event->setKeyType('string');
+        $event->setAttribute('id', $eventKey);
+        $event->applyLiveSchedule();
+
+        return $event;
+    }
+
+    /** @return Collection<int, self> */
+    public static function schedule(): Collection
+    {
+        $events = self::query()->get()->keyBy('event_key');
+        foreach (array_diff_key(CompetitionEventSeeder::OFFICIAL_EVENTS, $events->all()) as $eventKey => $canonical) {
+            $events->put($eventKey, self::fromOfficialSchedule($eventKey));
+        }
+
+        $periodOrder = ['exact' => 1, 'early' => 2, 'mid' => 3, 'late' => 4];
+
+        return $events->sortBy(static fn (self $event): array => [
+            $event->year,
+            $event->month,
+            $periodOrder[$event->period] ?? 5,
+            $event->start_date?->toDateString() ?? '9999-12-31',
+            $event->id,
+        ])->values();
     }
 
     /**
