@@ -2,6 +2,16 @@
 
 Seluruh perubahan penting, penambahan fitur baru, perbaikan bug, dan penyempurnaan antarmuka pada aplikasi **Uma Musume Pretty Derby Companion** didokumentasikan dalam file ini. Format penomoran versi mengikuti prinsip [Semantic Versioning](https://semver.org/).
 
+## [Versi 3.6.0] - 2 Desember 2026
+
+### Penyegaran ringkasan Dashboard
+
+- Menyeimbangkan empat kartu utama Dashboard menjadi Kapasitas Gacha, progres Spark, Event kompetisi berikutnya, dan progres fans bulanan.
+- Kapasitas Gacha kini memakai saldo Carat, jenis target banner, dan tiket yang tersimpan di Jewel Planner sehingga menunjukkan jumlah tarikan yang benar-benar tersedia saat ini.
+- Menambahkan ringkasan Event kompetisi terdekat langsung di bagian atas Dashboard dengan status dan hitung mundur berdasarkan kalender Jepang.
+- Memindahkan statistik Hit Rate SSR beserta pilihan pool Standar, Premium, dan Semua ke area analitik Gacha tanpa menghilangkan histori total tarikan maupun jumlah SSR.
+- Memperbaiki tampilan navigasi pada layar ponsel sempit agar tidak menimbulkan overflow horizontal.
+
 ## [Versi 3.5.3] - 2 Desember 2026
 
 ### Ketahanan sinkronisasi dan riwayat Data Health
